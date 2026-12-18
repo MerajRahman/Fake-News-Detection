@@ -1,70 +1,71 @@
-import streamlit as st
-import numpy as np
-import tensorflow as tf
-from tensorflow.keras.models import load_model
-from tensorflow.keras.preprocessing.sequence import pad_sequences
+import os
+import pickle
+import string
+
 import nltk
+import numpy as np
+import streamlit as st
 from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 from nltk.tokenize import word_tokenize
-import string
-import pickle
+from tensorflow.keras.models import load_model
+from tensorflow.keras.preprocessing.sequence import pad_sequences
 
-# ---------------- NLTK ---------------- #
+
+st.set_page_config(page_title="Verity Lens - Fake News Detector", layout="wide")
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_PATH = os.path.join(BASE_DIR, "Sentiment_model_.keras")
+TOKENIZER_PATH = os.path.join(BASE_DIR, "tokenizer.pkl")
+
+
+
 @st.cache_resource
-def download_nltk():
-    nltk.download('stopwords')
-    nltk.download('punkt')
-    nltk.download('punkt_tab')  # যুক্ত করা হয়েছে (LookupError ফিক্স করার জন্য)
-    nltk.download('wordnet')
+def load_assets():
+    for resource in ("stopwords", "punkt", "punkt_tab", "wordnet"):
+        nltk.download(resource, quiet=True)
 
-download_nltk()
+    model = load_model(MODEL_PATH, compile=False)
 
-# ---------------- LOAD MODEL ---------------- #
-@st.cache_resource
-def load_all():
-    # সরাসরি .keras মডেল লোড করা হচ্ছে
-    model = load_model("Sentiment_model_.keras")
-
-    with open("tokenizer.pkl", "rb") as f:
+    with open(TOKENIZER_PATH, "rb") as f:
         tokenizer = pickle.load(f)
 
-    return model, tokenizer
+    stop_words = set(stopwords.words("english"))
+    lemmatizer = WordNetLemmatizer()
 
-model, tokenizer = load_all()
+    return model, tokenizer, stop_words, lemmatizer
 
-# ---------------- PREPROCESS ---------------- #
-def preprocess_text(text):
+
+model, tokenizer, stop_words, lemmatizer = load_assets()
+
+
+
+def preprocess_text(text: str) -> str:
     text = text.lower()
-    text = text.translate(str.maketrans('', '', string.punctuation))
+    text = text.translate(str.maketrans("", "", string.punctuation))
 
     tokens = word_tokenize(text)
-
-    stop_words = set(stopwords.words('english'))
     tokens = [w for w in tokens if w not in stop_words]
-
-    lemmatizer = WordNetLemmatizer()
     tokens = [lemmatizer.lemmatize(w) for w in tokens]
 
     return " ".join(tokens)
 
-# ---------------- PREDICT ---------------- #
-def predict_news(text):
+
+def predict_news(text: str):
     processed = preprocess_text(text)
 
     sequence = tokenizer.texts_to_sequences([processed])
-    padded = pad_sequences(sequence, maxlen=120, padding='post', truncating='post')
+    padded = pad_sequences(sequence, maxlen=120, padding="post", truncating="post")
 
-    prediction = model.predict(padded)
+    prediction = model.predict(padded, verbose=0)
 
-    class_index = np.argmax(prediction[0])
+    class_index = int(np.argmax(prediction[0]))
     confidence = float(prediction[0][class_index])
 
     label_map = {0: "Fake", 1: "Real"}
     return label_map[class_index], confidence
 
-# ---------------- UI ---------------- #
-st.set_page_config(page_title="Fake News Detector", layout="wide")
+
 
 st.title("🔎 Verity Lens - Fake News Detector")
 
